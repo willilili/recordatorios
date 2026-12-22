@@ -1,7 +1,7 @@
 // Notificaciones y apertura sin conexión.
 // GitHub Pages comparte dominio entre repositorios: aquí solo se tocan cachés con este prefijo.
 const PREFIJO = "mis-tomas-";
-const CACHE = PREFIJO + "v1";
+const CACHE = PREFIJO + "v2";
 const ARCHIVOS = ["./", "estilos.css", "config.js", "app.js", "manifest.webmanifest", "iconos/icono-192.png"];
 
 self.addEventListener("install", (e) => {

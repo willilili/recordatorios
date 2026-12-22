@@ -1,6 +1,7 @@
 const ZONA = "Europe/Madrid"; // La misma que usa el servidor de avisos.
 const CONFIG = window.CONFIG || {};
-const DEMO = !CONFIG.url || !CONFIG.clavePublica;
+const DEMO = !CONFIG.url || !CONFIG.clavePublica
+  || (location.hostname === "localhost" && location.search === "?demo");
 const $ = (id) => document.getElementById(id);
 
 // ---------- Fechas ----------
@@ -22,6 +23,24 @@ function fechaLarga(fecha) {
   const t = new Date(fecha + "T12:00:00Z").toLocaleDateString("es-ES",
     { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
   return t[0].toUpperCase() + t.slice(1);
+}
+
+// ---------- Pautas (el servidor de avisos usa las mismas reglas) ----------
+
+const DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+function toca(m, fecha) {
+  const d = new Date(fecha + "T12:00:00Z");
+  if (m.frecuencia === "semanal") return m.dias_semana.includes(d.getUTCDay() || 7);
+  if (m.frecuencia === "mensual") {
+    const ultimo = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+    return d.getUTCDate() === Math.min(m.dia_mes, ultimo);
+  }
+  return true;
+}
+function textoPauta(m) {
+  if (m.frecuencia === "semanal") return "Cada " + m.dias_semana.map((n) => DIAS[n - 1]).join(", ");
+  if (m.frecuencia === "mensual") return `El día ${m.dia_mes} de cada mes`;
+  return "Todos los días";
 }
 
 // ---------- Datos ----------
@@ -197,19 +216,21 @@ let turno = 0;
 const vistas = {
   async hoy() {
     const { fecha: hoy, hora: ahora } = partes();
-    const ayer = sumarDias(hoy, -1);
-    const [meds, tomas] = await Promise.all([datos.medicamentos(), datos.tomasDesde(ayer)]);
+    const [meds, tomas] = await Promise.all([datos.medicamentos(), datos.tomasDesde(sumarDias(hoy, -3))]);
     const buscar = (m, fecha, hora) => tomas.find((t) => t.medicamento_id === m.id && t.fecha === fecha && t.hora === hora);
 
-    const previstas = (fecha) => meds.flatMap((m) => m.horas.map((hora) => ({ m, fecha, hora, toma: buscar(m, fecha, hora) })));
+    const previstas = (fecha) => meds.filter((m) => toca(m, fecha)).flatMap((m) => m.horas.map((hora) => ({ m, fecha, hora, toma: buscar(m, fecha, hora) })));
     const deHoy = previstas(hoy);
-    // De madrugada siguen a la vista las tomas de anoche que quedaron sin marcar.
-    const deAnoche = ahora < "06:00"
-      ? previstas(ayer).filter((x) => {
+    // Siguen a la vista sin marcar: las diarias de anoche, de madrugada; las semanales y mensuales, 3 días.
+    const atrasadas = [-3, -2, -1].map((n) => {
+      const fecha = sumarDias(hoy, n);
+      return { fecha, lista: previstas(fecha).filter((x) => {
         const c = partes(new Date(x.m.creado_en));
-        return !x.toma && x.hora >= "18:00" && `${c.fecha} ${c.hora}` <= `${ayer} ${x.hora}`;
-      })
-      : [];
+        if (x.toma || `${c.fecha} ${c.hora}` > `${fecha} ${x.hora}`) return false;
+        const diaria = !["semanal", "mensual"].includes(x.m.frecuencia);
+        return diaria ? n === -1 && ahora < "06:00" && x.hora >= "18:00" : true;
+      }) };
+    }).filter((d) => d.lista.length > 0);
 
     const grupos = (lista, esAyer) => [...new Set(lista.map((x) => x.hora))].sort().map((hora) => {
       const delGrupo = lista.filter((x) => x.hora === hora);
@@ -225,9 +246,9 @@ const vistas = {
         el("div", {}, el("p", {}, fechaLarga(hoy)), el("h1", {}, "Hoy")),
         deHoy.length > 0 && el("span", { className: "cuenta" }, `${hechas} de ${deHoy.length}`)),
       bloqueAvisos(),
-      deAnoche.length > 0 && el("h2", { className: "seccion" }, "Anoche, sin marcar"),
-      ...grupos(deAnoche, true),
-      deAnoche.length > 0 && el("h2", { className: "seccion" }, "Hoy"),
+      ...atrasadas.flatMap((d) => [el("h2", { className: "seccion" }, `${fechaLarga(d.fecha)}, sin marcar`), ...grupos(d.lista, true)]),
+      atrasadas.length > 0 && deHoy.length > 0 && el("h2", { className: "seccion" }, "Hoy"),
+      meds.length > 0 && deHoy.length === 0 && el("p", { className: "vacio" }, "Hoy no toca ninguna."),
       ...grupos(deHoy, false),
       meds.length === 0 && el("div", { className: "vacio" },
         el("p", {}, "Añade tu medicación y sus horas para ver aquí las tomas de cada día."),
@@ -243,7 +264,7 @@ const vistas = {
         ? el("div", { className: "lista" }, ...meds.map((m) =>
           el("button", { className: "fila", onclick: () => abrirFicha(m) },
             el("span", {}, el("strong", {}, m.nombre),
-              ...[m.dosis, m.notas].filter(Boolean).flatMap((t) => [el("br"), el("small", {}, t)])),
+              ...[m.dosis, textoPauta(m), m.notas].filter(Boolean).flatMap((t) => [el("br"), el("small", {}, t)])),
             el("span", { className: "derecha" }, m.horas.join(", ")))))
         : el("p", { className: "vacio" }, "Todavía no hay ninguna."),
       el("button", { className: "boton", style: "margin-top:18px", onclick: () => abrirFicha() }, "Añadir medicación"),
@@ -382,6 +403,15 @@ async function pintar() {
 
 let editando = null;
 
+function mostrarPauta() {
+  const v = $("ficha-form").elements.frecuencia.value;
+  $("ficha-semana").hidden = v !== "semanal";
+  $("ficha-mes").hidden = v !== "mensual";
+}
+$("ficha-semana").append(...DIAS.map((d, i) => el("label", {},
+  el("input", { type: "checkbox", name: "dia", value: String(i + 1), "aria-label": d }), el("span", {}, d.slice(0, 2)))));
+$("ficha-form").elements.frecuencia.onchange = mostrarPauta;
+
 function filaHora(valor) {
   const f = el("div", { className: "hora" },
     el("input", { type: "time", value: valor, "aria-label": "Hora", required: true }),
@@ -398,6 +428,10 @@ function abrirFicha(m = null) {
   f.elements.nombre.value = m?.nombre ?? "";
   f.elements.dosis.value = m?.dosis ?? "";
   f.elements.notas.value = m?.notas ?? "";
+  f.elements.frecuencia.value = m?.frecuencia ?? "diaria";
+  for (const c of f.elements.dia) c.checked = (m?.dias_semana ?? []).includes(Number(c.value));
+  f.elements.dia_mes.value = m?.dia_mes ?? "";
+  mostrarPauta();
   $("ficha-horas").replaceChildren(...(m?.horas ?? ["09:00"]).map(filaHora));
   $("ficha").showModal();
 }
@@ -412,11 +446,16 @@ $("ficha-form").onsubmit = async (ev) => {
   const nombre = f.elements.nombre.value.trim();
   if (!nombre) { $("ficha-error").textContent = "Escribe el nombre."; return; }
   if (horas.includes("")) { $("ficha-error").textContent = "Completa todas las horas."; return; }
+  const frecuencia = f.elements.frecuencia.value;
+  const dias_semana = frecuencia === "semanal" ? [...f.elements.dia].filter((c) => c.checked).map((c) => Number(c.value)) : [];
+  const dia_mes = frecuencia === "mensual" ? Number(f.elements.dia_mes.value) : null;
+  if (frecuencia === "semanal" && !dias_semana.length) { $("ficha-error").textContent = "Elige al menos un día de la semana."; return; }
+  if (frecuencia === "mensual" && !(Number.isInteger(dia_mes) && dia_mes >= 1 && dia_mes <= 31)) { $("ficha-error").textContent = "Escribe un día del mes, del 1 al 31."; return; }
   const b = f.querySelector('[type="submit"]');
   b.disabled = true;
   try {
     await datos.guardarMedicamento(editando?.id, {
-      nombre, horas, dosis: f.elements.dosis.value.trim(), notas: f.elements.notas.value.trim(),
+      nombre, horas, frecuencia, dias_semana, dia_mes, dosis: f.elements.dosis.value.trim(), notas: f.elements.notas.value.trim(),
     });
     $("ficha").close();
     await pintar();
@@ -438,9 +477,10 @@ $("pestanas").onclick = (ev) => {
   scrollTo(0, 0);
   pintar();
 };
+let listo = false;
 // Al volver a la app o pasar el tiempo, la pantalla de hoy se pone al día.
 const refrescar = () => {
-  if (!document.hidden && vista === "hoy" && !$("ficha").open && !$("pantalla").querySelector("form")) pintar();
+  if (listo && !document.hidden && vista === "hoy" && !$("ficha").open && !$("pantalla").querySelector("form")) pintar();
 };
 document.addEventListener("visibilitychange", refrescar);
 setInterval(refrescar, 60000);
@@ -453,7 +493,7 @@ async function arrancar() {
     }
     if ("serviceWorker" in navigator) {
       await navigator.serviceWorker.register("sw.js");
-      registro = await navigator.serviceWorker.ready;
+      registro = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 4000, null))]);
     }
     if (!DEMO && await datos.sesion()) await revisarPush();
   } catch (e) {
@@ -464,6 +504,7 @@ async function arrancar() {
       return;
     }
   }
+  listo = true;
   await pintar();
 }
 arrancar();

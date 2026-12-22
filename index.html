@@ -32,8 +32,15 @@
       </header>
       <label>Nombre<input name="nombre" maxlength="80" autocomplete="off" required></label>
       <label>Dosis <small>opcional</small><input name="dosis" maxlength="80" autocomplete="off" placeholder="1 comprimido"></label>
+      <label>Frecuencia<select name="frecuencia">
+        <option value="diaria">Todos los días</option>
+        <option value="semanal">Días de la semana</option>
+        <option value="mensual">Una vez al mes</option>
+      </select></label>
+      <div id="ficha-semana" role="group" aria-label="Días de la semana" hidden></div>
+      <label id="ficha-mes" hidden>Día del mes<input name="dia_mes" type="number" inputmode="numeric" min="1" max="31"></label>
       <fieldset>
-        <legend>Horas, todos los días</legend>
+        <legend>Horas</legend>
         <div id="ficha-horas"></div>
         <button type="button" id="ficha-otra" class="enlace">Añadir otra hora</button>
       </fieldset>

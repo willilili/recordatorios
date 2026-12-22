@@ -37,7 +37,7 @@ body {
   color: var(--texto);
   font: 17px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif;
 }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
 :focus-visible { outline: 3px solid var(--verde); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0; }
@@ -109,11 +109,17 @@ input[type="checkbox"] { width: 26px; height: 26px; accent-color: var(--verde); 
 /* Formularios */
 form { display: grid; gap: 16px; }
 label { display: block; font-weight: 600; }
-label input, label textarea, .hora input {
+label input, label select, label textarea, .hora input {
   display: block; width: 100%; min-height: 48px; margin-top: 6px; padding: 11px 13px;
   font-weight: 400; background: var(--panel); border: 1px solid var(--linea); border-radius: 12px;
 }
 textarea { resize: vertical; }
+#ficha-semana { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+#ficha-semana input { position: absolute; opacity: 0; width: 1px; height: 1px; min-height: 0; margin: 0; padding: 0; }
+#ficha-semana label { position: relative; }
+#ficha-semana span { display: grid; place-items: center; min-height: 46px; background: var(--panel); border: 1px solid var(--linea); border-radius: 12px; }
+#ficha-semana input:checked + span { background: var(--verde); border-color: var(--verde); color: var(--sobre-verde); }
+#ficha-semana input:focus-visible + span { outline: 3px solid var(--verde); outline-offset: 2px; }
 .entrar { padding-top: 12vh; }
 .entrar p { color: var(--suave); margin: 8px 0 26px; }
 .entrar p.error { color: var(--rojo); margin: 0; }
